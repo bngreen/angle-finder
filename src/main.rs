@@ -119,7 +119,13 @@ async fn display_task(tilt: &'static TiltType, i2c: I2c<'static, Async, Master>)
         if let Some((roll, pitch)) = { tilt.lock().await.clone() } {
             let mut buffer: heapless::String<32> = heapless::String::new();
             use core::fmt::Write;
-            write!(buffer, "{:.1} {:.1}", roll.to_degrees(), pitch.to_degrees()).unwrap();
+            write!(
+                buffer,
+                "{:>6.1} {:>6.1}",
+                roll.to_degrees(),
+                pitch.to_degrees()
+            )
+            .unwrap();
             Text::with_baseline(&buffer, Point::new(0, 16), text_style, Baseline::Middle)
                 .draw(&mut display)
                 .unwrap();
