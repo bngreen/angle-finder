@@ -2,7 +2,7 @@ use crate::vec3::Vec3;
 
 #[repr(u8)]
 #[allow(dead_code)]
-enum Registers {
+enum Register {
     ChipId = 0,
     Error = 2,
     PMUStatus = 3,
@@ -53,28 +53,38 @@ impl<I: I2CDev> BMI160<I> {
     }
     pub async fn init(&mut self) {
         self.i2c
-            .write(ADDR, &[Registers::AccConfig as u8, 0b0010_1100])
+            .write(ADDR, &[Register::AccConfig as u8, 0b0010_1100])
             .await;
         self.i2c
-            .write(ADDR, &[Registers::AccRange as u8, 0b0000_0011])
+            .write(ADDR, &[Register::AccRange as u8, 0b0000_0011])
             .await;
         self.i2c
-            .write(ADDR, &[Registers::GyrConfig as u8, 0b0010_1100])
+            .write(ADDR, &[Register::GyrConfig as u8, 0b0010_1100])
             .await;
         self.i2c
-            .write(ADDR, &[Registers::GyrRange as u8, 0b0000_0011])
+            .write(ADDR, &[Register::GyrRange as u8, 0b0000_0011])
             .await;
+
         self.i2c
-            .write(ADDR, &[Registers::Cmd as u8, 0b0001_0001])
+            .write(ADDR, &[Register::Cmd as u8, 0b0001_0001])
             .await;
+        while (self.read_reg(Register::PMUStatus).await >> 4) & 3 != 1 {}
         self.i2c
-            .write(ADDR, &[Registers::Cmd as u8, 0b0001_0101])
+            .write(ADDR, &[Register::Cmd as u8, 0b0001_0101])
             .await;
+        while (self.read_reg(Register::PMUStatus).await >> 2) & 3 != 1 {}
+
+        //run gyro foc
+        self.i2c
+            .write(ADDR, &[Register::FocConf as u8, 1 << 6])
+            .await;
+        self.i2c.write(ADDR, &[Register::Cmd as u8, 3]).await;
+        while (self.read_reg(Register::Status).await & 0x8) == 0 {}
     }
     pub async fn read(&mut self) -> (Vec3, Vec3) {
         let mut buff = [0; 12];
         self.i2c
-            .write_read(ADDR, &[Registers::Data as u8], &mut buff)
+            .write_read(ADDR, &[Register::Data as u8], &mut buff)
             .await;
         let gx = i16::from_le_bytes([buff[0], buff[1]]) as f32 * GYR_MUL;
         let gy = i16::from_le_bytes([buff[2], buff[3]]) as f32 * GYR_MUL;
@@ -83,5 +93,10 @@ impl<I: I2CDev> BMI160<I> {
         let ay = i16::from_le_bytes([buff[8], buff[9]]) as f32 * ACC_MUL;
         let az = i16::from_le_bytes([buff[10], buff[11]]) as f32 * ACC_MUL;
         (Vec3::new(ax, ay, az), Vec3::new(gx, gy, gz))
+    }
+    async fn read_reg(&mut self, reg: Register) -> u8 {
+        let mut buff = [0];
+        self.i2c.write_read(ADDR, &[reg as u8], &mut buff).await;
+        buff[0]
     }
 }
