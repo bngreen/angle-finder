@@ -17,6 +17,15 @@ enum Register {
     Cmd = 0x7e,
 }
 
+#[repr(u8)]
+#[allow(dead_code)]
+enum Command {
+    AccPmuNormal = 0b0001_0001,
+    GyrPmuNormal = 0b0001_0101,
+    SoftReset = 0xb6,
+    StartFoc = 3,
+}
+
 pub trait I2CDev {
     async fn write_read(&mut self, addr: u8, write: &[u8], read: &mut [u8]);
     async fn write(&mut self, addr: u8, write: &[u8]);
@@ -65,20 +74,16 @@ impl<I: I2CDev> BMI160<I> {
             .write(ADDR, &[Register::GyrRange as u8, 0b0000_0011])
             .await;
 
-        self.i2c
-            .write(ADDR, &[Register::Cmd as u8, 0b0001_0001])
-            .await;
+        self.write_command(Command::AccPmuNormal).await;
         while (self.read_reg(Register::PMUStatus).await >> 4) & 3 != 1 {}
-        self.i2c
-            .write(ADDR, &[Register::Cmd as u8, 0b0001_0101])
-            .await;
+        self.write_command(Command::GyrPmuNormal).await;
         while (self.read_reg(Register::PMUStatus).await >> 2) & 3 != 1 {}
 
         //run gyro foc
         self.i2c
             .write(ADDR, &[Register::FocConf as u8, 1 << 6])
             .await;
-        self.i2c.write(ADDR, &[Register::Cmd as u8, 3]).await;
+        self.write_command(Command::StartFoc).await;
         while (self.read_reg(Register::Status).await & 0x8) == 0 {}
     }
     pub async fn read(&mut self) -> (Vec3, Vec3) {
@@ -98,5 +103,10 @@ impl<I: I2CDev> BMI160<I> {
         let mut buff = [0];
         self.i2c.write_read(ADDR, &[reg as u8], &mut buff).await;
         buff[0]
+    }
+    async fn write_command(&mut self, cmd: Command) {
+        self.i2c
+            .write(ADDR, &[Register::Cmd as u8, cmd as u8])
+            .await;
     }
 }
