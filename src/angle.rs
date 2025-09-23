@@ -18,6 +18,7 @@ impl Angle {
         }
     }
 
+    #[inline(always)]
     pub fn to_radians(self) -> f32 {
         match self {
             Angle::Degrees(d) => d * core::f32::consts::PI / 180.0,

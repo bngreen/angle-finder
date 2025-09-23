@@ -1,16 +1,33 @@
-use crate::inv_sqrt::inv_sqrt;
+use core::ops::Mul;
+
+use crate::{angle::Angle, inv_sqrt::inv_sqrt};
 
 #[derive(Debug, Clone, Copy)]
-pub struct Vec3 {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
+pub struct Vec3<T = f32> {
+    pub x: T,
+    pub y: T,
+    pub z: T,
 }
 
-impl Vec3 {
-    pub fn new(x: f32, y: f32, z: f32) -> Self {
+impl<T> Vec3<T> {
+    #[inline(always)]
+    pub fn new(x: T, y: T, z: T) -> Self {
         Self { x, y, z }
     }
+}
+
+impl<T: Mul<Output = T> + Copy> Vec3<T> {
+    #[allow(dead_code)]
+    pub fn scale(&self, s: T) -> Self {
+        Self {
+            x: self.x * s,
+            y: self.y * s,
+            z: self.z * s,
+        }
+    }
+}
+
+impl Vec3<f32> {
     #[inline(always)]
     pub fn normalize(&self) -> Self {
         let inv_length = inv_sqrt(self.x * self.x + self.y * self.y + self.z * self.z);
@@ -20,11 +37,15 @@ impl Vec3 {
             z: self.z * inv_length,
         }
     }
-    pub fn scale(&self, s: f32) -> Self {
-        Self {
-            x: self.x * s,
-            y: self.y * s,
-            z: self.z * s,
+}
+
+impl Vec3<Angle> {
+    #[inline(always)]
+    pub fn as_radians(&self) -> Vec3<f32> {
+        Vec3 {
+            x: self.x.to_radians(),
+            y: self.y.to_radians(),
+            z: self.z.to_radians(),
         }
     }
 }

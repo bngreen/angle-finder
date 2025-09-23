@@ -1,3 +1,5 @@
+use core::ops::Mul;
+
 use crate::{angle::Angle, inv_sqrt::inv_sqrt};
 use micromath::F32Ext;
 
@@ -41,6 +43,28 @@ impl Quaternion {
             ),
             Angle::radians((-2.0 * (self.x * self.z - self.w * self.y)).asin()),
         )
+    }
+    #[inline(always)]
+    pub fn conjugate(&self) -> Self {
+        Self {
+            w: self.w,
+            x: -self.x,
+            y: -self.y,
+            z: -self.z,
+        }
+    }
+}
+
+impl Mul for Quaternion {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self::Output {
+        Self {
+            w: self.w * rhs.w - self.x * rhs.x - self.y * rhs.y - self.z * rhs.z,
+            x: self.w * rhs.x + self.x * rhs.w + self.y * rhs.z - self.z * rhs.y,
+            y: self.w * rhs.y - self.x * rhs.z + self.y * rhs.w + self.z * rhs.x,
+            z: self.w * rhs.z + self.x * rhs.y - self.y * rhs.x + self.z * rhs.w,
+        }
     }
 }
 

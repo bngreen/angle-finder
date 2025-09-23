@@ -14,8 +14,8 @@ impl MadgwickIMU {
         Self { q, beta, delta_t }
     }
 
-    pub fn update(&mut self, w: Vec3, a: Vec3) {
-        let w = w.scale(core::f32::consts::PI / 180.0);
+    pub fn update(&mut self, w: Vec3<Angle>, a: Vec3) {
+        let w = w.as_radians();
         let q = self.q;
         let beta = self.beta;
         let delta_t = self.delta_t;

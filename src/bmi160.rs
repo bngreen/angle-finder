@@ -1,4 +1,4 @@
-use crate::vec3::Vec3;
+use crate::{angle::Angle, vec3::Vec3};
 
 #[repr(u8)]
 #[allow(dead_code)]
@@ -31,8 +31,8 @@ pub trait I2CDev {
     async fn write(&mut self, addr: u8, write: &[u8]);
 }
 
-impl<'d, MI: embassy_stm32::i2c::mode::MasterMode> I2CDev
-    for embassy_stm32::i2c::I2c<'d, embassy_stm32::mode::Async, MI>
+impl<MI: embassy_stm32::i2c::mode::MasterMode> I2CDev
+    for embassy_stm32::i2c::I2c<'_, embassy_stm32::mode::Async, MI>
 {
     async fn write_read(&mut self, addr: u8, write: &[u8], read: &mut [u8]) {
         embassy_stm32::i2c::I2c::write_read(self, addr, write, read)
@@ -86,7 +86,7 @@ impl<I: I2CDev> BMI160<I> {
         self.write_command(Command::StartFoc).await;
         while (self.read_reg(Register::Status).await & 0x8) == 0 {}
     }
-    pub async fn read(&mut self) -> (Vec3, Vec3) {
+    pub async fn read(&mut self) -> (Vec3, Vec3<Angle>) {
         let mut buff = [0; 12];
         self.i2c
             .write_read(ADDR, &[Register::Data as u8], &mut buff)
@@ -97,7 +97,10 @@ impl<I: I2CDev> BMI160<I> {
         let ax = i16::from_le_bytes([buff[6], buff[7]]) as f32 * ACC_MUL;
         let ay = i16::from_le_bytes([buff[8], buff[9]]) as f32 * ACC_MUL;
         let az = i16::from_le_bytes([buff[10], buff[11]]) as f32 * ACC_MUL;
-        (Vec3::new(ax, ay, az), Vec3::new(gx, gy, gz))
+        (
+            Vec3::new(ax, ay, az),
+            Vec3::new(Angle::Degrees(gx), Angle::Degrees(gy), Angle::Degrees(gz)),
+        )
     }
     async fn read_reg(&mut self, reg: Register) -> u8 {
         let mut buff = [0];

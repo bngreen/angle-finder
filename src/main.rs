@@ -7,9 +7,9 @@ mod fmt;
 mod inv_sqrt;
 mod madgwick;
 mod quaternion;
+mod state;
 mod vec3;
 
-use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, mutex::Mutex};
 use embassy_time::{Duration, Ticker};
 use embedded_graphics::{
     mono_font::{ascii::FONT_10X20, MonoTextStyleBuilder},
@@ -25,7 +25,7 @@ use ssd1306::{
     I2CDisplayInterface, Ssd1306Async,
 };
 
-use crate::angle::Angle;
+use crate::state::{StateType, STATE};
 
 #[cfg(feature = "defmt")]
 use {defmt_rtt as _, panic_probe as _};
@@ -33,6 +33,8 @@ use {defmt_rtt as _, panic_probe as _};
 use embassy_executor::Spawner;
 use embassy_stm32::{
     bind_interrupts,
+    exti::ExtiInput,
+    gpio::Pull,
     i2c::{self, I2c, Master},
     mode::Async,
     peripherals,
@@ -46,10 +48,6 @@ bind_interrupts!(struct Irqs {
     I2C2_EV => i2c::EventInterruptHandler<peripherals::I2C2>;
     I2C2_ER => i2c::ErrorInterruptHandler<peripherals::I2C2>;
 });
-
-type TiltType = Mutex<ThreadModeRawMutex, Option<(Angle, Angle)>>;
-
-static TILT: TiltType = Mutex::new(None);
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
@@ -83,25 +81,28 @@ async fn main(spawner: Spawner) {
     let i2c1 = i2c::I2c::new(p.I2C1, p.PB6, p.PB7, Irqs, p.DMA1_CH6, p.DMA1_CH7, config);
     let i2c2 = i2c::I2c::new(p.I2C2, p.PB10, p.PB11, Irqs, p.DMA1_CH4, p.DMA1_CH5, config);
 
+    let button = ExtiInput::new(p.PB0, p.EXTI0, Pull::Up);
+
     let mut bmi160 = bmi160::BMI160::new(i2c2);
     bmi160.init().await;
 
-    spawner.spawn(display_task(&TILT, i2c1)).unwrap();
+    spawner.spawn(display_task(&STATE, i2c1)).unwrap();
+    spawner.spawn(button_task(&STATE, button)).unwrap();
 
     let mut ticker = Ticker::every(Duration::from_millis(10));
 
     loop {
         let (acc, gyr) = bmi160.read().await;
+        madgwick.update(gyr, acc);
         {
-            madgwick.update(gyr, acc);
-            *(TILT.lock().await) = Some(madgwick.quaternion().tilt());
+            STATE.lock().await.set_quaternion(madgwick.quaternion());
         }
         ticker.next().await;
     }
 }
 
 #[embassy_executor::task]
-async fn display_task(tilt: &'static TiltType, i2c: I2c<'static, Async, Master>) {
+async fn display_task(state: &'static StateType, i2c: I2c<'static, Async, Master>) {
     let interface = I2CDisplayInterface::new(i2c);
     let mut display = Ssd1306Async::new(interface, DisplaySize128x32, DisplayRotation::Rotate0)
         .into_buffered_graphics_mode();
@@ -116,7 +117,7 @@ async fn display_task(tilt: &'static TiltType, i2c: I2c<'static, Async, Master>)
     loop {
         ticker.next().await;
         display.clear_buffer();
-        if let Some((roll, pitch)) = { tilt.lock().await.clone() } {
+        if let Some((roll, pitch)) = { (state.lock().await).tilt() } {
             let mut buffer: heapless::String<32> = heapless::String::new();
             use core::fmt::Write;
             write!(
@@ -131,5 +132,15 @@ async fn display_task(tilt: &'static TiltType, i2c: I2c<'static, Async, Master>)
                 .unwrap();
         }
         display.flush().await.unwrap();
+    }
+}
+
+#[embassy_executor::task]
+async fn button_task(state: &'static StateType, mut button: ExtiInput<'static>) {
+    loop {
+        button.wait_for_falling_edge().await;
+        {
+            (state.lock().await).set_zero();
+        }
     }
 }
